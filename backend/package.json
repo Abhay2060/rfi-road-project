@@ -5,6 +5,7 @@
   "engines": { "node": ">=22.12.0" },
   "scripts": {
     "dev": "node --watch --env-file-if-exists=.env src/server.js",
+    "start": "node --env-file-if-exists=.env src/server.js",
     "seed": "node --env-file-if-exists=.env src/seed.js",
     "test": "node --env-file-if-exists=.env --test",
     "test:unit": "node --test test/domain.test.js"

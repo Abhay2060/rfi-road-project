@@ -4,19 +4,21 @@ import { after, before, test } from 'node:test';
 import bcrypt from 'bcrypt';
 import mongoose from 'mongoose';
 import supertest from 'supertest';
-import { createApp } from '../src/app.js';
+import hostedApp, { createApp } from '../src/app.js';
 import { connect } from '../src/db.js';
 import { User, layers } from '../src/models.js';
 import { monthOf } from '../src/utils/reporting.js';
 
-const api = supertest(createApp({ secret: 'local-test-secret-at-least-32-characters' }));
+const secret = 'local-test-secret-at-least-32-characters';
+const api = supertest(createApp({ secret }));
 const dbName = 'rfi_test_' + randomUUID().replaceAll('-', '');
+const uri = 'mongodb://127.0.0.1:27017/' + dbName;
 const password = 'TestAccount2026!';
 const users = {};
 const span = (startMetre, endMetre) => ({ startMetre, endMetre });
 
 before(async () => {
-  await connect('mongodb://127.0.0.1:27017/' + dbName);
+  await connect(uri);
   const passwordHash = await bcrypt.hash(password, 4);
   await User.create([
     { name: 'Admin', email: 'admin@rfi.test', role: 'admin', passwordHash },
@@ -87,6 +89,24 @@ test('M01–M02 authenticate, authorize and configure fixed-length packages', as
   await call('admin', 'patch', '/packages/' + pkg._id, { endMetre: 21000 }).expect(400);
   await draft(pkg, 'BC', 0, 500);
   await call('admin', 'patch', '/packages/' + pkg._id, { layers }).expect(409);
+});
+
+test('Vercel entry serves the API and reports missing database configuration', async t => {
+  const runtime = supertest(hostedApp);
+  const previous = { JWT_SECRET: process.env.JWT_SECRET, MONGO_URI: process.env.MONGO_URI };
+  t.after(() => {
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
+  process.env.JWT_SECRET = secret;
+  delete process.env.MONGO_URI;
+  await runtime.get('/api/health').expect(503, { message: 'The RFI API could not start. Check the backend runtime logs.' });
+  process.env.MONGO_URI = uri;
+  await runtime.get('/api/health').expect(200, { status: 'ok' });
+  await runtime.get('/api/auth/me').expect(401);
+  await runtime.get('/api/auth/me').set('Authorization', 'Bearer ' + users.admin).expect(200);
 });
 
 test('M03–M06 enforce ownership, ordered transitions, chainage and revision history', async () => {

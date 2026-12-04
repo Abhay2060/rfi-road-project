@@ -58,6 +58,20 @@ Set `SEED_PASSWORD` in your local `backend/.env` before running the seed. All ne
 
 The progress table uses the selected month in Asia/Kolkata. The status counts and chainage view show current site conditions. Package codes and layer order are locked after the first RFI so existing numbers and prerequisite rules stay consistent. An unsubmitted original draft receives a new number if its package or layer changes.
 
+## Deploy the frontend and API
+
+The React frontend can run as a static Vercel site. Host the Express API as a single Node.js web service, such as Render. The overlap check uses a lock inside the API process, so keep one running API instance. Both the API and seed command need access to the same hosted MongoDB database.
+
+1. In Vercel, use **Root Directory** `frontend`, **Framework Preset** Vite, **Build Command** `npm run build`, and **Output Directory** `dist`. The included rewrite keeps direct links such as `/dashboard` working.
+2. Create the Node web service with root directory `backend`, build command `npm ci`, and start command `npm start`. Set `HOST=0.0.0.0`, `MONGO_URI` to the hosted database URI with its database name, `JWT_SECRET` to a fresh random secret, and `CLIENT_URL` to the exact Vercel site origin, such as `https://your-rfi.vercel.app`. Use the port supplied by your Node host. For Atlas, allow the Node host's outbound IP addresses in the database project's IP access list.
+3. Set `VITE_API_URL` in Vercel to your running backend's HTTPS URL followed by `/api`, for example `https://your-rfi-api.onrender.com/api`. Redeploy the frontend after saving this build-time setting. Keep the MongoDB URI and JWT secret in the backend host's environment.
+4. To create the demo logins in the hosted database, run `npm run seed` once from a shell with access to that database and its `MONGO_URI` and `SEED_PASSWORD` in the shell environment. Choose a new password for the hosted demo. Running the seed again preserves existing accounts.
+5. Open the API URL with `/health` appended and check for `{"status":"ok"}`. Then open the frontend URL and sign in with a seeded account. The database from a previous local demo stays on that machine.
+
+If Vercel shows `FUNCTION_INVOCATION_FAILED`, open the project's **Logs**, reload the failing URL, and check the first error on the new HTTP 500 entry. With Vercel serving the static frontend, look in the Node host's logs for API startup and MongoDB errors.
+
+For a Vercel-hosted backend demo, use a separate Vercel project with root directory `backend` and the Express framework. Set `MONGO_URI`, `JWT_SECRET`, and `CLIENT_URL` in that project's Production environment and redeploy. The Vercel entry is the default Express export in `backend/src/app.js`. Open `/api/health` to verify initialization or check Runtime Logs for the cause of a 503. Vercel can run multiple function instances, so keep the API on a single Node process for the assignment's concurrent-overlap guarantee.
+
 ## Verify
 
 `npm test` in `backend` runs unit tests and Supertest API scenarios. It creates and drops a uniquely named database on local MongoDB. `npm run test:unit` runs the pure interval, locking and reporting checks. `npm run build` in `frontend` verifies the production bundle.
