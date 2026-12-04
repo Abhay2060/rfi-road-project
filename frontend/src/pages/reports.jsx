@@ -15,9 +15,9 @@ function currentMonth() {
   return parts.find(part => part.type === 'year').value + '-' + parts.find(part => part.type === 'month').value;
 }
 
-function ReportPage({ token, title, subtitle, action, children }) {
+function ReportPage({ title, subtitle, action, children }) {
   const [query, setQuery] = useSearchParams();
-  const packages = useResource('/packages', token);
+  const packages = useResource('/packages');
   const packageId = query.get('packageId') || packages.data?.[0]?._id || '';
   const month = query.get('month') || currentMonth();
   function change(key, value) {
@@ -37,10 +37,10 @@ function ReportPage({ token, title, subtitle, action, children }) {
   </>;
 }
 
-export function MonthlyPlan({ token }) {
-  return <ReportPage token={token} title="Monthly plan" subtitle="Set incremental targets in metres for each layer."
+export function MonthlyPlan() {
+  return <ReportPage title="Monthly plan" subtitle="Set incremental targets in metres for each layer."
     action={(packageId, month) => <Link className="button secondary" to={'/dashboard?' + reportQuery(packageId, month)}>View dashboard</Link>}>
-    {(pkg, month) => pkg ? <PlanEditor key={pkg._id + month} pkg={pkg} month={month} token={token} /> : <Empty>Select a valid package.</Empty>}
+    {(pkg, month) => pkg ? <PlanEditor key={pkg._id + month} pkg={pkg} month={month} /> : <Empty>Select a valid package.</Empty>}
   </ReportPage>;
 }
 
@@ -48,8 +48,8 @@ function reportQuery(packageId, month) {
   return new URLSearchParams({ packageId, month }).toString();
 }
 
-function PlanEditor({ pkg, month, token }) {
-  const state = useResource('/plans?' + reportQuery(pkg._id, month), token);
+function PlanEditor({ pkg, month }) {
+  const state = useResource('/plans?' + reportQuery(pkg._id, month));
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
@@ -60,7 +60,7 @@ function PlanEditor({ pkg, month, token }) {
     setError('');
     setMessage('');
     try {
-      await request('/plans', { method: 'PUT', token, body: { packageId: pkg._id, month, targets } });
+      await request('/plans', { method: 'PUT', body: { packageId: pkg._id, month, targets } });
       setMessage('Monthly targets saved.');
     } catch (error) {
       setError(error.message);
@@ -78,15 +78,15 @@ function PlanEditor({ pkg, month, token }) {
   </form>}</Resource>;
 }
 
-export function Dashboard({ token }) {
-  return <ReportPage token={token} title="Package progress" subtitle="Compare monthly targets with chainage approved by the engineer."
+export function Dashboard() {
+  return <ReportPage title="Package progress" subtitle="Compare monthly targets with chainage approved by the engineer."
     action={(packageId, month) => <Link className="button secondary" to={'/plans?' + reportQuery(packageId, month)}>Edit monthly plan</Link>}>
-    {(pkg, month) => pkg ? <Report key={pkg._id + month} pkg={pkg} month={month} token={token} /> : <Empty>Select a valid package.</Empty>}
+    {(pkg, month) => pkg ? <Report key={pkg._id + month} pkg={pkg} month={month} /> : <Empty>Select a valid package.</Empty>}
   </ReportPage>;
 }
 
-function Report({ pkg, month, token }) {
-  const state = useResource('/progress?' + reportQuery(pkg._id, month), token);
+function Report({ pkg, month }) {
+  const state = useResource('/progress?' + reportQuery(pkg._id, month));
   return <Resource state={state}>{data => <>
     <section className="panel"><h2>RFI status across the package</h2>
       <dl className="counts">{Object.entries(data.counts).map(([status, count]) =>

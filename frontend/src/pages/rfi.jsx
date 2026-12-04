@@ -5,10 +5,10 @@ import {
   Empty, Heading, Notice, PackageSelect, Resource, Status, chainage, formatDate, layers, parseChainage, rangeLabel, statuses,
 } from '../components.jsx';
 
-export function RfiList({ token, user }) {
+export function RfiList({ user }) {
   const [query, setQuery] = useSearchParams();
-  const packages = useResource('/packages', token);
-  const list = useResource('/rfis?' + query.toString(), token);
+  const packages = useResource('/packages');
+  const list = useResource('/rfis?' + query.toString());
   function filter(key, value) {
     const next = new URLSearchParams(query);
     if (value) next.set(key, value);
@@ -36,21 +36,21 @@ export function RfiList({ token, user }) {
   </>;
 }
 
-export function RfiForm({ token }) {
+export function RfiForm() {
   const { id } = useParams();
-  const existing = useResource(id ? '/rfis/' + id : null, token);
-  const packages = useResource('/packages', token);
+  const existing = useResource(id ? '/rfis/' + id : null);
+  const packages = useResource('/packages');
   return <>
     <Link className="back" to={id ? '/rfis/' + id : '/rfis'}>Back to {id ? 'RFI details' : 'RFIs'}</Link>
     <Heading title={id ? 'Edit RFI draft' : 'Raise an RFI'} subtitle="Use metres or road chainage, such as 12+500." />
     <Resource state={packages}>{data => id ?
       <Resource state={existing}>{rfi => rfi.status === 'Draft' ?
-        <DraftForm key={id} rfi={rfi} packages={data} token={token} /> : <Notice error="Only a Draft can be edited." />}
-      </Resource> : <DraftForm key="new" packages={data} token={token} />}</Resource>
+        <DraftForm key={id} rfi={rfi} packages={data} /> : <Notice error="Only a Draft can be edited." />}
+      </Resource> : <DraftForm key="new" packages={data} />}</Resource>
   </>;
 }
 
-function DraftForm({ rfi, packages, token }) {
+function DraftForm({ rfi, packages }) {
   const navigate = useNavigate();
   const [packageId, setPackageId] = useState(rfi?.packageId || '');
   const [layer, setLayer] = useState(rfi?.layer || '');
@@ -67,14 +67,14 @@ function DraftForm({ rfi, packages, token }) {
     let saved;
     try {
       saved = await request(rfi ? '/rfis/' + rfi._id : '/rfis', {
-        method: rfi ? 'PATCH' : 'POST', token,
+        method: rfi ? 'PATCH' : 'POST',
         body: {
           packageId, layer, remarks: form.get('remarks'),
           startMetre: revision ? rfi.startMetre : parseChainage(form.get('start')),
           endMetre: revision ? rfi.endMetre : parseChainage(form.get('end')),
         },
       });
-      if (submit) await request('/rfis/' + saved._id + '/actions/submit', { method: 'POST', token });
+      if (submit) await request('/rfis/' + saved._id + '/actions/submit', { method: 'POST' });
       navigate('/rfis/' + saved._id, { replace: true });
     } catch (error) {
       if (saved) navigate('/rfis/' + saved._id, { replace: true, state: { error: error.message } });
@@ -105,21 +105,21 @@ function DraftForm({ rfi, packages, token }) {
   </form>;
 }
 
-export function RfiDetails({ token, user }) {
+export function RfiDetails({ user }) {
   const { id } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
   const [version, setVersion] = useState(0);
   const [feedback, setFeedback] = useState(null);
   const [busy, setBusy] = useState(false);
-  const resource = useResource('/rfis/' + id, token, version);
+  const resource = useResource('/rfis/' + id, version);
   const contractor = user.role === 'contractor';
   const error = feedback?.id === id ? feedback.error : location.state?.error;
   async function act(path, body, revision = false) {
     setBusy(true);
     setFeedback({ id, error: '' });
     try {
-      const result = await request('/rfis/' + id + path, { method: 'POST', token, body });
+      const result = await request('/rfis/' + id + path, { method: 'POST', body });
       if (revision) navigate('/rfis/' + result._id + '/edit');
       else setVersion(value => value + 1);
     } catch (error) {
@@ -168,20 +168,20 @@ export function RfiDetails({ token, user }) {
   </>;
 }
 
-export function InspectionPage({ token }) {
+export function InspectionPage() {
   const { id } = useParams();
-  const resource = useResource('/rfis/' + id, token);
+  const resource = useResource('/rfis/' + id);
   return <>
     <Link className="back" to={'/rfis/' + id}>Back to RFI details</Link>
     <Resource state={resource}>{rfi => <>
       <Heading title="Inspection" subtitle={rfi.number + ' · ' + rangeLabel(rfi)} action={<Status value={rfi.status} />} />
       {['Submitted', 'Scheduled', 'Inspected'].includes(rfi.status) ?
-        <InspectionForm key={rfi._id} rfi={rfi} token={token} /> : <Empty>No inspection action is available for this status.</Empty>}
+        <InspectionForm key={rfi._id} rfi={rfi} /> : <Empty>No inspection action is available for this status.</Empty>}
     </>}</Resource>
   </>;
 }
 
-function InspectionForm({ rfi, token }) {
+function InspectionForm({ rfi }) {
   const navigate = useNavigate();
   const [decision, setDecision] = useState('approve');
   const [ranges, setRanges] = useState([{ key: 0, start: '', end: '' }]);
@@ -205,7 +205,7 @@ function InspectionForm({ rfi, token }) {
           startMetre: parseChainage(range.start), endMetre: parseChainage(range.end),
         }));
       }
-      await request('/rfis/' + rfi._id + '/actions/' + step, { method: 'POST', token, body });
+      await request('/rfis/' + rfi._id + '/actions/' + step, { method: 'POST', body });
       navigate('/rfis/' + rfi._id, { replace: true });
     } catch (error) {
       setError(error.message);

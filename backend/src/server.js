@@ -7,7 +7,11 @@ try {
   const port = Number(process.env.PORT || 3000);
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Set PORT to a valid port number.');
   await connect();
-  createApp({ secret, clientUrl: process.env.CLIENT_URL }).listen(port, host, () => {
+  createApp({
+    secret,
+    clientUrl: process.env.CLIENT_URL,
+    secureCookies: process.env.NODE_ENV === 'production' || process.env.CLIENT_URL?.trim().startsWith('https://'),
+  }).listen(port, host, () => {
     console.log('RFI API listening on ' + host + ':' + port);
   }).on('error', error => {
     console.error('Could not start the HTTP server. ' + error.message);

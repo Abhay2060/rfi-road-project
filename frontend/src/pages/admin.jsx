@@ -2,13 +2,13 @@ import { useState } from 'react';
 import { request, useResource } from '../api.js';
 import { Empty, Heading, Notice, Resource, layers, roles } from '../components.jsx';
 
-function useEditor(token, endpoint, initial) {
+function useEditor(endpoint, initial) {
   const [version, setVersion] = useState(0);
   const [fields, setFields] = useState(initial);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
-  const resource = useResource(endpoint, token, version);
+  const resource = useResource(endpoint, version);
 
   function edit(record) {
     setFields({ ...initial, ...record });
@@ -29,7 +29,7 @@ function useEditor(token, endpoint, initial) {
     if (_id && body.password === '') delete body.password;
     try {
       await request(endpoint + (_id ? '/' + _id : ''), {
-        method: _id ? 'PATCH' : 'POST', body, token,
+        method: _id ? 'PATCH' : 'POST', body,
       });
       setFields(initial);
       setMessage(_id ? 'Changes saved.' : 'Record created.');
@@ -44,8 +44,8 @@ function useEditor(token, endpoint, initial) {
   return { resource, fields, edit, update, save, error, message, busy };
 }
 
-export function UsersPage({ token }) {
-  const editor = useEditor(token, '/users', { name: '', email: '', password: '', role: 'contractor' });
+export function UsersPage() {
+  const editor = useEditor('/users', { name: '', email: '', password: '', role: 'contractor' });
   const { fields, edit, update, save, busy, resource, error, message } = editor;
   return <>
     <Heading title="Users" subtitle="Manage project accounts and their roles." />
@@ -74,9 +74,9 @@ export function UsersPage({ token }) {
   </>;
 }
 
-export function PackagesPage({ token }) {
+export function PackagesPage() {
   const { fields, edit, update, save, busy, resource, error, message } =
-    useEditor(token, '/packages', { code: '', name: '', layers });
+    useEditor('/packages', { code: '', name: '', layers });
   function move(index, offset) {
     const order = [...fields.layers];
     [order[index], order[index + offset]] = [order[index + offset], order[index]];

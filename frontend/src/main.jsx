@@ -18,6 +18,7 @@ const nav = {
 };
 
 function Login({ onLogin }) {
+  const [signup, setSignup] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -26,8 +27,10 @@ function Login({ onLogin }) {
     setBusy(true);
     setError('');
     try {
-      const data = await request('/auth/login', { method: 'POST', body: Object.fromEntries(new FormData(event.currentTarget)) });
-      onLogin(data);
+      const body = Object.fromEntries(new FormData(event.currentTarget));
+      const path = signup ? '/auth/signup' : '/auth/login';
+      const data = await request(path, { method: 'POST', body });
+      onLogin(data.user);
     } catch (error) {
       setError(error.message);
     } finally {
@@ -42,63 +45,71 @@ function Login({ onLogin }) {
       <p>Raise inspections, record decisions and track progress across each road layer.</p>
     </section>
     <section className="login-form">
-      <form className="panel stack" onSubmit={signIn}>
-        <h2>Sign in</h2>
+      <form className="panel stack" key={signup ? 'signup' : 'login'} onSubmit={signIn}>
+        <h2>{signup ? 'Create an account' : 'Sign in'}</h2>
         <Notice error={error} />
+        {signup && <label>Name<input name="name" autoComplete="name" maxLength="120" required /></label>}
         <label>Email<input name="email" type="email" autoComplete="username" required /></label>
-        <label>Password<input name="password" type="password" autoComplete="current-password" required /></label>
-        <button disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
+        <label>Password<input name="password" type="password"
+          autoComplete={signup ? 'new-password' : 'current-password'} minLength={signup ? 8 : undefined} required /></label>
+        {signup && <>
+          <label>Role<select name="role" defaultValue="contractor">
+            {Object.entries(roles).map(([role, label]) => <option key={role} value={role}>{label}</option>)}
+          </select></label>
+          <label>Role invite code<input name="inviteCode" type="password" autoComplete="off" maxLength="256" required /></label>
+        </>}
+        <button disabled={busy}>{busy ? 'Please wait…' : signup ? 'Create account' : 'Sign in'}</button>
+        <button className="secondary" type="button" disabled={busy} onClick={() => {
+          setError('');
+          setSignup(current => !current);
+        }}>{signup ? 'Back to sign in' : 'Create an account'}</button>
       </form>
     </section>
   </main>;
 }
 
 function App() {
-  const [token, setToken] = useState(() => sessionStorage.getItem('rfi-token'));
   const [user, setUser] = useState(null);
-  const [checking, setChecking] = useState(Boolean(token));
+  const [checking, setChecking] = useState(true);
   const [sessionError, setSessionError] = useState('');
+  const [logoutError, setLogoutError] = useState('');
+  const [signingOut, setSigningOut] = useState(false);
 
   useEffect(() => {
-    if (!token || user) return;
     const controller = new AbortController();
-    request('/auth/me', { token, signal: controller.signal }).then(
+    request('/auth/me', { signal: controller.signal }).then(
       setUser,
       error => {
-        if (controller.signal.aborted) return;
-        if (error.status === 401) {
-          sessionStorage.removeItem('rfi-token');
-          setToken(null);
-        } else {
-          setSessionError(error.message);
-        }
+        if (!controller.signal.aborted && error.status !== 401) setSessionError(error.message);
       },
     ).finally(() => {
       if (!controller.signal.aborted) setChecking(false);
     });
     return () => controller.abort();
-  }, [token, user]);
+  }, []);
 
-  function logout() {
-    sessionStorage.removeItem('rfi-token');
-    setToken(null);
-    setUser(null);
-    setSessionError('');
+  async function logout() {
+    setSigningOut(true);
+    setLogoutError('');
+    try {
+      await request('/auth/logout', { method: 'POST' });
+      setUser(null);
+    } catch (error) {
+      setLogoutError(error.message);
+    } finally {
+      setSigningOut(false);
+    }
   }
 
   if (checking) return <main className="shell"><p role="status">Checking session…</p></main>;
   if (sessionError) return <main className="shell"><Heading title="Session unavailable" /><Notice error={sessionError} />
-    <div className="actions"><button onClick={() => window.location.reload()}>Retry</button><button className="secondary" onClick={logout}>Sign out</button></div></main>;
-  if (!user) return <Login onLogin={data => {
-    sessionStorage.setItem('rfi-token', data.token);
-    setUser(data.user);
-    setToken(data.token);
-  }} />;
+    <div className="actions"><button onClick={() => window.location.reload()}>Retry</button></div></main>;
+  if (!user) return <Login onLogin={setUser} />;
 
   const links = nav[user.role];
   const home = links[0][0];
   const rfiAccess = ['contractor', 'engineer'].includes(user.role);
-  const props = { token, user };
+  const props = { user };
 
   return <>
     <header className="topbar"><div className="topbar-inner">
@@ -106,9 +117,9 @@ function App() {
       <nav aria-label="Main navigation">{links.map(([path, label]) =>
         <NavLink end key={path} to={path}>{label}</NavLink>)}</nav>
       <div className="account"><div><strong>{user.name}</strong><small>{roles[user.role]}</small></div>
-        <button className="sign-out" onClick={logout}>Sign out</button></div>
+        <button className="sign-out" disabled={signingOut} onClick={logout}>Sign out</button></div>
     </div></header>
-    <main className="shell"><Suspense fallback={<p role="status" className="notice">Loading…</p>}><Routes>
+    <main className="shell"><Notice error={logoutError} /><Suspense fallback={<p role="status" className="notice">Loading…</p>}><Routes>
       {user.role === 'admin' && <>
         <Route path="/users" element={<UsersPage {...props} />} />
         <Route path="/packages" element={<PackagesPage {...props} />} />

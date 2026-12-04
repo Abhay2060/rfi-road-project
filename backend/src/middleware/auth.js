@@ -2,13 +2,24 @@ import jwt from 'jsonwebtoken';
 import { User } from '../models.js';
 import { fail } from '../utils/http.js';
 
-export function authenticate(secret) {
+export function sessionCookie(secure) {
+  const name = secure ? '__Host-rfi_session' : 'rfi_session';
+  return {
+    name,
+    options: { path: '/', httpOnly: true, secure, sameSite: 'lax' },
+    read: req => req.get('cookie')?.split(';').map(part => part.trim())
+      .find(part => part.startsWith(name + '='))?.slice(name.length + 1),
+  };
+}
+
+export function authenticate(secret, session) {
   return async (req, res, next) => {
     const match = /^Bearer (\S+)$/i.exec(req.get('authorization') || '');
-    if (!match) fail(401, 'Sign in to continue.');
+    const token = session.read(req) || match?.[1];
+    if (!token) fail(401, 'Sign in to continue.');
     let payload;
     try {
-      payload = jwt.verify(match[1], secret, { algorithms: ['HS256'] });
+      payload = jwt.verify(token, secret, { algorithms: ['HS256'] });
     } catch {
       fail(401, 'Your session has expired or is invalid. Sign in again.');
     }

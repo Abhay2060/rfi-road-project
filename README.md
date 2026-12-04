@@ -48,6 +48,21 @@ New-Item -ItemType Directory -Path .mongo-data -Force | Out-Null
 
 Set `SEED_PASSWORD` in your local `backend/.env` before running the seed. All newly seeded accounts use that password. Existing accounts keep their saved passwords.
 
+## Create accounts through the app
+
+Signup can create the first admin on an empty database. On the sign-in screen, click **Create an account**, enter your name, email and password, pick a role, and enter that role's invite code. The password you enter is the account's login password. The invite code authorizes signup and stays only in the backend environment and with the person invited.
+
+| Role | Backend environment variable |
+| --- | --- |
+| Admin | `SIGNUP_ADMIN_CODE` |
+| Contractor | `SIGNUP_CONTRACTOR_CODE` |
+| Engineer | `SIGNUP_ENGINEER_CODE` |
+| Project manager | `SIGNUP_MANAGER_CODE` |
+
+Set only the roles you want to open for signup. Generate each code separately with `node -p "require('node:crypto').randomBytes(24).toString('hex')"`. For local signup, configure the values in `backend/.env`. On Vercel, configure them in the **backend project's Production environment** and redeploy. Removing or rotating a code prevents further use of that code after the backend restarts or redeploys. Existing accounts still work, and administrators can still create users under **Users**.
+
+Sign-in and signup set an HttpOnly session cookie. It is valid for eight hours, and **Sign out** clears it from the browser.
+
 ## Demonstrate the workflow
 
 1. As the admin, open **Packages & layers** to check PKG1 and the default construction order.
@@ -64,13 +79,15 @@ The React frontend can run as a static Vercel site. Host the Express API as a si
 
 1. In Vercel, use **Root Directory** `frontend`, **Framework Preset** Vite, **Build Command** `npm run build`, and **Output Directory** `dist`. The included rewrite keeps direct links such as `/dashboard` working.
 2. Create the Node web service with root directory `backend`, build command `npm ci`, and start command `npm start`. Set `HOST=0.0.0.0`, `MONGO_URI` to the hosted database URI with its database name, `JWT_SECRET` to a fresh random secret, and `CLIENT_URL` to the exact Vercel site origin, such as `https://your-rfi.vercel.app`. Use the port supplied by your Node host. For Atlas, allow the Node host's outbound IP addresses in the database project's IP access list.
-3. Set `VITE_API_URL` in Vercel to your running backend's HTTPS URL followed by `/api`, for example `https://your-rfi-api.onrender.com/api`. Redeploy the frontend after saving this build-time setting. Keep the MongoDB URI and JWT secret in the backend host's environment.
-4. To create the demo logins in the hosted database, run `npm run seed` once from a shell with access to that database and its `MONGO_URI` and `SEED_PASSWORD` in the shell environment. Choose a new password for the hosted demo. Running the seed again preserves existing accounts.
+3. Set `VITE_API_URL=/api` in the frontend project so authentication uses the frontend's origin. The `frontend/vercel.json` rewrite forwards those requests to `https://rfibackend.vercel.app/api`. If you use a different backend host, change the rewrite destination to that backend's HTTPS URL. Deploy the frontend after saving the build-time setting. Keep the MongoDB URI, JWT secret and invite codes in the backend environment.
+4. Create the first account through signup using the role invite code configured in the backend. You can also seed demo accounts by running `npm run seed` from a shell with access to the hosted database and its `MONGO_URI` and `SEED_PASSWORD` in the shell environment.
 5. Open the API URL with `/health` appended and check for `{"status":"ok"}`. Then open the frontend URL and sign in with a seeded account. The database from a previous local demo stays on that machine.
 
 If Vercel shows `FUNCTION_INVOCATION_FAILED`, open the project's **Logs**, reload the failing URL, and check the first error on the new HTTP 500 entry. With Vercel serving the static frontend, look in the Node host's logs for API startup and MongoDB errors.
 
 For a Vercel-hosted backend demo, use a separate Vercel project with root directory `backend` and the Express framework. Set `MONGO_URI`, `JWT_SECRET`, and `CLIENT_URL` in that project's Production environment and redeploy. The Vercel entry is the default Express export in `backend/src/app.js`. Open `/api/health` to verify initialization or check Runtime Logs for the cause of a 503. Vercel can run multiple function instances, so keep the API on a single Node process for the assignment's concurrent-overlap guarantee.
+
+For `CLIENT_URL`, copy the frontend's Production domain from **Settings → Domains** and open the app from that domain. Vercel generates a different deployment-specific URL on each build. Using the Production domain keeps the allowed origin stable across deploys.
 
 ## Verify
 

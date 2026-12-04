@@ -1,16 +1,16 @@
 import { useEffect, useState } from 'react';
 
 const isLocal = ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname);
-const baseUrl = import.meta.env.VITE_API_URL?.trim().replace(/\/+$/, '') ||
-  (isLocal ? 'http://localhost:3000/api' : '');
+const configuredUrl = import.meta.env.VITE_API_URL?.trim().replace(/\/+$/, '');
+const baseUrl = /^https?:\/\/[^/?#]+$/i.test(configuredUrl || '') ? configuredUrl + '/api' : configuredUrl ||
+  (isLocal ? 'http://localhost:3000/api' : '/api');
 
-export async function request(path, { method = 'GET', body, token, signal } = {}) {
-  if (!baseUrl) throw new Error('The deployed site is missing its API URL. Set VITE_API_URL and redeploy the frontend.');
+export async function request(path, { method = 'GET', body, signal } = {}) {
   const response = await fetch(baseUrl + path, {
     method, signal,
+    credentials: 'include',
     headers: {
       ...(body !== undefined && { 'Content-Type': 'application/json' }),
-      ...(token && { Authorization: 'Bearer ' + token }),
     },
     ...(body !== undefined && { body: JSON.stringify(body) }),
   });
@@ -23,19 +23,19 @@ export async function request(path, { method = 'GET', body, token, signal } = {}
   return data;
 }
 
-export function useResource(path, token, version = 0) {
+export function useResource(path, version = 0) {
   const [state, setState] = useState({ loading: true });
   useEffect(() => {
     if (!path) return;
     const controller = new AbortController();
     setState({ loading: true });
-    request(path, { token, signal: controller.signal }).then(
+    request(path, { signal: controller.signal }).then(
       data => setState({ data, loading: false }),
       error => {
         if (!controller.signal.aborted) setState({ error: error.message, loading: false });
       },
     );
     return () => controller.abort();
-  }, [path, token, version]);
+  }, [path, version]);
   return path ? state : { loading: false };
 }

@@ -4,7 +4,7 @@ import { after, before, test } from 'node:test';
 import bcrypt from 'bcrypt';
 import mongoose from 'mongoose';
 import supertest from 'supertest';
-import hostedApp, { createApp } from '../src/app.js';
+import { createApp } from '../src/app.js';
 import { connect } from '../src/db.js';
 import { User, layers } from '../src/models.js';
 import { monthOf } from '../src/utils/reporting.js';
@@ -16,6 +16,7 @@ const uri = 'mongodb://127.0.0.1:27017/' + dbName;
 const password = 'TestAccount2026!';
 const users = {};
 const span = (startMetre, endMetre) => ({ startMetre, endMetre });
+const localOrigin = 'http://localhost:5173';
 
 before(async () => {
   await connect(uri);
@@ -30,7 +31,8 @@ before(async () => {
   for (const name of ['admin', 'contractor', 'other', 'engineer', 'manager']) {
     const response = await api.post('/api/auth/login').send({ email: name + '@rfi.test', password }).expect(200);
     assert.equal(response.body.user.passwordHash, undefined);
-    users[name] = response.body.token;
+    assert.equal(response.body.token, undefined);
+    users[name] = response.headers['set-cookie'][0].split(';')[0];
   }
 });
 
@@ -42,7 +44,7 @@ after(async () => {
 });
 
 function call(user, method, url, body) {
-  const request = api[method]('/api' + url).set('Authorization', 'Bearer ' + users[user]);
+  const request = api[method]('/api' + url).set('Cookie', users[user]).set('Origin', localOrigin);
   return body === undefined ? request : request.send(body);
 }
 
@@ -92,8 +94,9 @@ test('M01–M02 authenticate, authorize and configure fixed-length packages', as
 });
 
 test('Vercel entry serves the API and reports missing database configuration', async t => {
-  const runtime = supertest(hostedApp);
-  const previous = { JWT_SECRET: process.env.JWT_SECRET, MONGO_URI: process.env.MONGO_URI };
+  const previous = {
+    JWT_SECRET: process.env.JWT_SECRET, MONGO_URI: process.env.MONGO_URI, CLIENT_URL: process.env.CLIENT_URL,
+  };
   t.after(() => {
     for (const [key, value] of Object.entries(previous)) {
       if (value === undefined) delete process.env[key];
@@ -101,12 +104,67 @@ test('Vercel entry serves the API and reports missing database configuration', a
     }
   });
   process.env.JWT_SECRET = secret;
+  const origin = 'https://rfi-frontend.example.test';
+  process.env.CLIENT_URL = origin + '/';
   delete process.env.MONGO_URI;
-  await runtime.get('/api/health').expect(503, { message: 'The RFI API could not start. Check the backend runtime logs.' });
+  const { default: hostedApp } = await import('../src/app.js?hosted-test');
+  const runtime = supertest(hostedApp);
+  await runtime.options('/api/auth/login')
+    .set('Origin', origin)
+    .set('Access-Control-Request-Method', 'POST')
+    .set('Access-Control-Request-Headers', 'content-type')
+    .expect(204)
+    .expect('Access-Control-Allow-Origin', origin)
+    .expect('Access-Control-Allow-Credentials', 'true');
+  await runtime.get('/api/health')
+    .set('Origin', origin)
+    .expect('Access-Control-Allow-Origin', origin)
+    .expect(503, { message: 'The RFI API could not start. Check the backend runtime logs.' });
   process.env.MONGO_URI = uri;
   await runtime.get('/api/health').expect(200, { status: 'ok' });
   await runtime.get('/api/auth/me').expect(401);
-  await runtime.get('/api/auth/me').set('Authorization', 'Bearer ' + users.admin).expect(200);
+  const login = await runtime.post('/api/auth/login').set('Origin', origin)
+    .send({ email: 'admin@rfi.test', password }).expect(200);
+  const cookie = login.headers['set-cookie'][0];
+  assert.match(cookie, /^__Host-rfi_session=/);
+  assert.match(cookie, /; Secure/);
+  assert.match(cookie, /; HttpOnly/);
+  await runtime.get('/api/auth/me').set('Cookie', cookie.split(';')[0]).expect(200);
+});
+
+test('signup requires a distinct role invite, and cookie sessions support protected requests and logout', async t => {
+  const invites = {
+    admin: 'SIGNUP_ADMIN_CODE', contractor: 'SIGNUP_CONTRACTOR_CODE',
+    engineer: 'SIGNUP_ENGINEER_CODE', 'project-manager': 'SIGNUP_MANAGER_CODE',
+  };
+  const saved = Object.fromEntries(Object.values(invites).map(name => [name, process.env[name]]));
+  t.after(() => {
+    for (const [name, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  });
+  for (const name of Object.values(invites)) process.env[name] = randomUUID();
+  const body = { name: 'New signup', email: 'new-signup@rfi.test', password, role: 'admin' };
+  await api.post('/api/auth/signup').set('Origin', localOrigin)
+    .send({ ...body, inviteCode: process.env.SIGNUP_CONTRACTOR_CODE }).expect(403);
+
+  for (const [role, variable] of Object.entries(invites)) {
+    const agent = supertest.agent(createApp({ secret }));
+    const result = await agent.post('/api/auth/signup').set('Origin', localOrigin)
+      .send({ ...body, email: role + '-signup@rfi.test', role, inviteCode: process.env[variable] }).expect(201);
+    assert.equal(result.body.user.role, role);
+    assert.equal(result.body.token, undefined);
+    assert.match(result.headers['set-cookie'][0], /; HttpOnly; SameSite=Lax/);
+    await agent.get('/api/auth/me').expect(200);
+    await agent.get('/api/users').expect(role === 'admin' ? 200 : 403);
+    await agent.post('/api/auth/logout').set('Origin', 'https://untrusted.example.test').expect(403);
+    await agent.post('/api/auth/logout').set('Origin', localOrigin).expect(200);
+    await agent.get('/api/auth/me').expect(401);
+  }
+
+  await api.post('/api/auth/signup').set('Origin', localOrigin)
+    .send({ ...body, email: 'admin-signup@rfi.test', inviteCode: process.env.SIGNUP_ADMIN_CODE }).expect(409);
 });
 
 test('M03–M06 enforce ownership, ordered transitions, chainage and revision history', async () => {
