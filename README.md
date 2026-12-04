@@ -1,0 +1,64 @@
+# Road RFI · Assignment 4
+
+A local MERN application for road inspection requests and approval-driven progress. [PROGRESS.md](./PROGRESS.md) records the module checkpoints and what was verified.
+
+## Run locally on Windows
+
+Use Node.js 22.12+ and a running local MongoDB Community Server listening at `127.0.0.1:27017`. Run the following from the project root in PowerShell.
+
+**Terminal 1 — Express API**
+
+```powershell
+cd backend
+if (-not (Test-Path .env)) {
+  $secret = node -p "require('node:crypto').randomBytes(32).toString('hex')"
+  (Get-Content .env.example) -replace 'replace-with-a-long-random-secret', $secret | Set-Content .env -Encoding ascii
+}
+# Edit .env and choose a demo password before continuing.
+npm.cmd ci
+npm.cmd run seed
+npm.cmd run dev
+```
+
+**Terminal 2 — React UI** (start again from the project root)
+
+```powershell
+cd frontend
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+npm.cmd ci
+npm.cmd run dev
+```
+
+Open [http://localhost:5173](http://localhost:5173). The API listens on [http://localhost:3000/api](http://localhost:3000/api). If MongoDB is installed as a Windows service, use the Services app to start it when needed. The seed creates PKG1 and the four accounts below while preserving existing records.
+
+If MongoDB was installed without a service, run the following in a third PowerShell terminal from the project root. Keep the terminal open while using the app.
+
+```powershell
+$mongo = Get-ChildItem "$env:ProgramFiles\MongoDB\Server\*\bin\mongod.exe" | Select-Object -First 1
+New-Item -ItemType Directory -Path .mongo-data -Force | Out-Null
+& $mongo.FullName --bind_ip 127.0.0.1 --port 27017 --dbpath .mongo-data
+```
+
+| Role | Demo login |
+| --- | --- |
+| Admin | `admin@rfi.local` |
+| Contractor | `contractor@rfi.local` |
+| Engineer | `engineer@rfi.local` |
+| Project manager | `manager@rfi.local` |
+
+Set `SEED_PASSWORD` in your local `backend/.env` before running the seed. All newly seeded accounts use that password. Existing accounts keep their saved passwords.
+
+## Demonstrate the workflow
+
+1. As the admin, open **Packages & layers** to check PKG1 and the default construction order.
+2. As the contractor, raise and submit an Embankment RFI for `0+000` to `1+000`. Try submitting a Subgrade RFI on the same stretch before the Embankment is approved to see the missing prerequisite.
+3. As the engineer, schedule and record the Embankment inspection, then approve it. Submit the existing Subgrade draft as the contractor. As the engineer, partly approve `0+000` to `0+400` and explain the remaining rework.
+4. As the project manager, enter a 500 m Subgrade target for the decision month. Subgrade shows 400 m actual, −100 m variance, 2% cumulative completion and 80% plan achievement. In the chainage view, GSB becomes eligible up to `0+400` and the remaining stretch shows its missing Subgrade approval.
+5. As the contractor, open the partly approved Subgrade RFI and create a revision for `0+400` to `1+000`. The original approval stays in the history. Once the revision is approved, the dashboard counts 1,000 m of Subgrade in total.
+
+The progress table uses the selected month in Asia/Kolkata. The status counts and chainage view show current site conditions. Package codes and layer order are locked after the first RFI so existing numbers and prerequisite rules stay consistent. An unsubmitted original draft receives a new number if its package or layer changes.
+
+## Verify
+
+`npm test` in `backend` runs unit tests and Supertest API scenarios. It creates and drops a uniquely named database on local MongoDB. `npm run test:unit` runs the pure interval, locking and reporting checks. `npm run build` in `frontend` verifies the production bundle.
+
