@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Link, Navigate, NavLink, Route, Routes } from 'react-router-dom';
-import { request } from './api.js';
+import { openSession, request, sessionLostEvent } from './api.js';
 import { Heading, Notice, roles } from './components.jsx';
 import { PackagesPage, UsersPage } from './pages/admin.jsx';
 import { InspectionPage, RfiDetails, RfiForm, RfiList } from './pages/rfi.jsx';
@@ -17,7 +17,7 @@ const nav = {
   'project-manager': [['/dashboard', 'Dashboard'], ['/plans', 'Monthly plan']],
 };
 
-function Login({ onLogin }) {
+function Login({ onLogin, message }) {
   const [signup, setSignup] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -28,10 +28,9 @@ function Login({ onLogin }) {
     setError('');
     try {
       const body = Object.fromEntries(new FormData(event.currentTarget));
-      const path = signup ? '/auth/signup' : '/auth/login';
-      const data = await request(path, { method: 'POST', body });
-      onLogin(data.user);
+      onLogin(await openSession(signup, body));
     } catch (error) {
+      if (error.accountCreated) setSignup(false);
       setError(error.message);
     } finally {
       setBusy(false);
@@ -47,7 +46,7 @@ function Login({ onLogin }) {
     <section className="login-form">
       <form className="panel stack" key={signup ? 'signup' : 'login'} onSubmit={signIn}>
         <h2>{signup ? 'Create an account' : 'Sign in'}</h2>
-        <Notice error={error} />
+        <Notice error={error} message={message} />
         {signup && <label>Name<input name="name" autoComplete="name" maxLength="120" required /></label>}
         <label>Email<input name="email" type="email" autoComplete="username" required /></label>
         <label>Password<input name="password" type="password"
@@ -74,9 +73,15 @@ function App() {
   const [sessionError, setSessionError] = useState('');
   const [logoutError, setLogoutError] = useState('');
   const [signingOut, setSigningOut] = useState(false);
+  const [sessionMessage, setSessionMessage] = useState('');
 
   useEffect(() => {
     const controller = new AbortController();
+    function sessionLost() {
+      setUser(null);
+      setSessionMessage('Your session is unavailable. Sign in again to continue.');
+    }
+    window.addEventListener(sessionLostEvent, sessionLost);
     request('/auth/me', { signal: controller.signal }).then(
       setUser,
       error => {
@@ -85,7 +90,10 @@ function App() {
     ).finally(() => {
       if (!controller.signal.aborted) setChecking(false);
     });
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      window.removeEventListener(sessionLostEvent, sessionLost);
+    };
   }, []);
 
   async function logout() {
@@ -104,7 +112,10 @@ function App() {
   if (checking) return <main className="shell"><p role="status">Checking session…</p></main>;
   if (sessionError) return <main className="shell"><Heading title="Session unavailable" /><Notice error={sessionError} />
     <div className="actions"><button onClick={() => window.location.reload()}>Retry</button></div></main>;
-  if (!user) return <Login onLogin={setUser} />;
+  if (!user) return <Login message={sessionMessage} onLogin={account => {
+    setSessionMessage('');
+    setUser(account);
+  }} />;
 
   const links = nav[user.role];
   const home = links[0][0];
